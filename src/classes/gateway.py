@@ -7,7 +7,8 @@ from math import isfinite
 
 from comnetsemu.node import DockerHost  # type: ignore
 
-from position import GeoPosition
+from Classes.node_process import NodeProcess, mount_apps
+from Classes.position import GeoPosition
 
 
 @dataclass(frozen=True)
@@ -57,12 +58,33 @@ class Gateway:
 
 
 class GatewayNode(DockerHost):
-    """Nodo emulato; forwarding e software del gateway saranno configurati dopo."""
+    """Nodo Docker del gateway, con avvio esplicito del proprio agente."""
 
     def __init__(self, name: str, gateway: Gateway, **params):
         self.gateway = gateway
-        params.setdefault("docker_args", {})
+        self._agent = NodeProcess(self, "gateway_agent.py")
+        mount_apps(params)
         super().__init__(name, **params)
+
+    @property
+    def agent_process(self):
+        return self._agent.process
+
+    def start_agent(self, config_path: str | None = None, **popen_params):
+        """Avvia l'agente nel container; config_path e' un percorso nel container."""
+        return self._agent.start(config_path, **popen_params)
+
+    def is_agent_running(self) -> bool:
+        return self._agent.is_running()
+
+    def stop_agent(self, timeout: float = 5.0) -> None:
+        self._agent.stop(timeout)
+
+    def terminate(self):
+        try:
+            self.stop_agent()
+        finally:
+            super().terminate()
 
     def at(self, time=None):
         return self.gateway.at(time)

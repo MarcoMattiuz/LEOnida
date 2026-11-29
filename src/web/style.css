@@ -1,0 +1,127 @@
+body {
+    margin: 0;
+    background: #060d16;
+    color: #f1f5fb;
+    font-family: system-ui, sans-serif;
+}
+
+.globe-view {
+    position: fixed;
+    inset: 0;
+}
+
+#globe {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+}
+
+#globe:active {
+    cursor: grabbing;
+}
+
+.globe-header,
+.globe-status {
+    position: absolute;
+    margin: 0;
+    padding: 0.85rem 1rem;
+    border: 1px solid #405468;
+    border-radius: 0.75rem;
+    background: rgba(8, 18, 29, 0.9);
+    pointer-events: none;
+}
+
+.globe-header {
+    top: 1rem;
+    left: 1rem;
+    right: 1rem;
+    width: fit-content;
+}
+
+.globe-header h1 {
+    margin: 0;
+    font-size: 1.2rem;
+}
+
+.globe-header p {
+    margin: 0.25rem 0 0;
+    color: #becddd;
+    font-size: 0.85rem;
+}
+
+#satellite-status {
+    color: #ffd469;
+    font-variant-numeric: tabular-nums;
+}
+
+#advance-scenario {
+    margin-top: 0.65rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #81dee6;
+    border-radius: 0.35rem;
+    background: #81dee6;
+    color: #0b1a27;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+#advance-scenario:disabled {
+    border-color: #405468;
+    background: #233346;
+    color: #becddd;
+    cursor: not-allowed;
+}
+
+#advance-scenario[aria-busy="true"] {
+    cursor: progress;
+}
+
+#advance-status {
+    max-width: 17rem;
+}
+
+#advance-status:empty {
+    margin: 0;
+}
+
+.globe-options {
+    width: fit-content;
+    margin-top: 0.65rem;
+    font-size: 0.85rem;
+    pointer-events: auto;
+}
+
+.globe-options summary {
+    width: fit-content;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #405468;
+    border-radius: 0.35rem;
+    cursor: pointer;
+}
+
+.globe-options label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.55rem;
+    cursor: pointer;
+}
+
+.globe-options input {
+    margin: 0;
+    accent-color: #59d7e2;
+}
+
+#show-orbits {
+    accent-color: #c7a6ff;
+}
+
+.globe-status {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+}

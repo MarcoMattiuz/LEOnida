@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 
 from comnetsemu.node import DockerHost  # type: ignore
 
-from position import GeoPosition
+from Classes.position import GeoPosition
 
 
 @dataclass(frozen=True)

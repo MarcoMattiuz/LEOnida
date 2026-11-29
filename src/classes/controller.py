@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 
 from comnetsemu.node import DockerHost  # type: ignore
 
+from Classes.node_process import NodeProcess, mount_apps
+
 
 @dataclass(frozen=True)
 class NetworkController:
@@ -30,5 +32,26 @@ class ControllerNode(DockerHost):
 
     def __init__(self, name: str, controller: NetworkController, **params):
         self.controller = controller
-        params.setdefault("docker_args", {})
+        self._application = NodeProcess(self, "controller_app.py")
+        mount_apps(params)
         super().__init__(name, **params)
+
+    @property
+    def controller_process(self):
+        return self._application.process
+
+    def start_controller(self, config_path: str | None = None, **popen_params):
+        """Avvia l'applicazione nel container dopo aver predisposto la rete."""
+        return self._application.start(config_path, **popen_params)
+
+    def is_controller_running(self) -> bool:
+        return self._application.is_running()
+
+    def stop_controller(self, timeout: float = 5.0) -> None:
+        self._application.stop(timeout)
+
+    def terminate(self):
+        try:
+            self.stop_controller()
+        finally:
+            super().terminate()

@@ -86,6 +86,23 @@ class Satellite:
         """Posizione ECEF/ITRS (x, y, z) in km, propagata con Skyfield."""
         return self._position_at(time).frame_xyz(itrs).km
 
+    def sample_orbit(self, reference: Time) -> np.ndarray:
+        """Campiona un periodo nominale in km, con assi ITRS fissi all'istante dato."""
+        if reference.shape:
+            raise ValueError("Specificare un singolo istante per l'orbita di riferimento.")
+
+        offsets_days = np.linspace(0, 1 / float(self.MEAN_MOTION), 181)
+        times = reference.ts.tt_jd(reference.whole, reference.tt_fraction + offsets_days)
+        orbit = self.skyfield_satellite.at(times)
+        error = next((message for message in np.asarray(orbit.message).flat if message), None)
+        if error:
+            raise RuntimeError(f"Errore SGP4 sull'orbita di NORAD {self.NORAD_CAT_ID}: {error}")
+        if not np.isfinite(orbit.xyz.km).all():
+            raise RuntimeError(f"Orbita con coordinate non finite per NORAD {self.NORAD_CAT_ID}.")
+
+        # Una sola rotazione per tutti i campioni mantiene la traiettoria nello spazio.
+        return (itrs.rotation_at(reference) @ orbit.xyz.km).T
+
     def subpoint(self, time: Time | datetime) -> tuple[float, float, float]:
         """Latitudine/longitudine WGS84 in gradi e quota ellissoidica in km."""
         point = wgs84.geographic_position_of(self._position_at(time))
