@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 <!doctype html>
 <html lang="it">
 <head>
@@ -79,3 +80,43 @@
     </main>
 </body>
 </html>
+=======
+<!doctype html>
+<html lang="it">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LEOnida · Globo 3D</title>
+    <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.147/Build/Cesium/Widgets/widgets.css">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.147/Build/Cesium/Cesium.js" defer></script>
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <main class="globe-view">
+        <div id="globe" aria-label="Globo terrestre 3D" aria-describedby="globe-controls"></div>
+        <header class="globe-header">
+            <h1>LEOnida</h1>
+            <p id="satellite-status" role="status" hidden>Caricamento satelliti…</p>
+            <p id="globe-controls">Trascina per ruotare · Scorri per lo zoom</p>
+            <button id="advance-scenario" type="button" aria-describedby="advance-status" disabled>Avanza di 12 ore</button>
+            <p id="advance-status" role="status"></p>
+            <details class="globe-options">
+                <summary>Opzioni</summary>
+                <label>
+                    <input id="show-links" type="checkbox" aria-describedby="link-status" checked disabled>
+                    Mostra collegamenti
+                </label>
+                <p id="link-status" role="status">Caricamento collegamenti…</p>
+                <label>
+                    <input id="show-orbits" type="checkbox" aria-describedby="orbit-status" checked disabled>
+                    Mostra orbite
+                </label>
+                <p id="orbit-status" role="status">Caricamento orbite…</p>
+            </details>
+        </header>
+        <p id="globe-status" class="globe-status" role="status">Caricamento del globo…</p>
+    </main>
+</body>
+</html>
+>>>>>>> calcolo_GW
