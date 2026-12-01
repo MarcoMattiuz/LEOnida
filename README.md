@@ -1,4 +1,51 @@
-# Prova Eutelsat con Skyfield
+# LEOnida
+
+## How to run the project
+
+Run the LEOnida commands from the project directory inside the ComNetsEmu VM.
+
+### CLI
+
+Run the scenario as root inside the VM.
+
+```sh
+python3 main.py
+```
+
+<!-- Update the CLI command after renaming the entry point. -->
+
+### GUI with Vagrant
+
+1. Start the Vagrant VM and open a shell inside it.
+2. Start the GUI. **Launch command pending.**
+3. Open `http://127.0.0.1:8000` in the host browser. Vagrant forwards this port to the VM.
+
+### GUI with Multipass
+
+1. Start the Multipass VM and open a shell inside it.
+2. Start the GUI. **Launch command pending.**
+3. Find the VM IP with `multipass list` and open `http://<vm-ip>:8000` in the host browser.
+
+## Scenario con controller Ryu
+
+Dalla cartella di LEOnida nella VM ComNetsEmu, avvia Ryu in un terminale.
+
+```sh
+ryu-manager --ofp-listen-host 127.0.0.1 --ofp-tcp-listen-port 6653 src/classes/controller.py
+```
+
+In un secondo terminale avvia la GUI, indicando la porta OpenFlow.
+
+```sh
+sudo python3 -m src.web.web_demo --ryu-port 6653
+```
+
+Al primo clic su **Avanza**, lo scenario avvia gli switch. Ryu registra le
+connessioni OpenFlow 1.3 e identifica ogni satellite con il suo ID NORAD.
+Per inizializzare lo scenario da terminale, esegui `sudo python3 main.py --ryu-port 6653`.
+La porta HTTP della GUI è `8000`. Se ometti `--ryu-port`, lo scenario gira senza controller.
+
+## Prova Eutelsat con Skyfield
 
 Lo script carica i 29 record GP del file `eutelsat.json`, calcola le posizioni
 iniziali a un istante UTC comune e permette di interrogare latitudine e
