@@ -6,7 +6,7 @@ from src.classes.ISP_manager import ISPRules
 from src.classes.scenario import Scenario
 
 
-TEST_CATALOG = Path(__file__).resolve().parent / "assets" / "SES.json"
+TEST_CATALOG = Path(__file__).resolve().parent / "assets" / "iris2_leo_synthetic.json"
 INITIAL_EPOCH = "2026-11-18T00:00:00Z"
 LINK_RULES = ISPRules(
     max_distance_km=1500,
