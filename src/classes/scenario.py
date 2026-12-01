@@ -17,7 +17,7 @@ from mininet.node import RemoteController
 
 from .constellation import Constellation
 from .satellite import Satellite, SatelliteSwitch, _timescale
-from .ISP_manager import ISPManager, ISPRules, select_links
+from .ISL_manager import ISLManager, ISLRules, select_links
 
 
 def _load_constellation(path: Path) -> Constellation:
@@ -105,7 +105,7 @@ class Scenario:
     """
 
     def __init__(
-        self, satellites_file: str | Path, rules: ISPRules, *, ryu_port: int | None = None
+        self, satellites_file: str | Path, rules: ISLRules, *, ryu_port: int | None = None
     ) -> None:
         if ryu_port is not None and not 1 <= ryu_port <= 65535:
             raise ValueError("La porta OpenFlow di Ryu deve essere compresa tra 1 e 65535.")
@@ -119,7 +119,7 @@ class Scenario:
         self.switches: dict[int, SatelliteSwitch] = {}
         self.epoch: datetime | None = None
         self.positions_km: dict[int, np.ndarray] = {}
-        self._manager: ISPManager | None = None
+        self._manager: ISLManager | None = None
         self._lock = RLock()
 
     def precalculate(
@@ -206,7 +206,7 @@ class Scenario:
                     )
                     for norad_id, name in switch_names.items()
                 }
-                manager = ISPManager(network, self.rules)
+                manager = ISLManager(network, self.rules)
                 links = manager.apply_links(state.links_km, switches, switches_started=False)
                 network.start()
                 

@@ -8,8 +8,7 @@ from subprocess import Popen, TimeoutExpired
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from src.classes.ISP_manager import ISPRules
-from src.classes.scenario import Scenario
+from src.classes.ISL_manager import ISLRules
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -18,7 +17,7 @@ INITIAL_EPOCH = "2026-11-18T00:00:00Z"
 RYU_APP = PROJECT_ROOT / "src" / "classes" / "ryucontroller.py"
 RYU_HOST = "127.0.0.1"
 OPENFLOW_TIMEOUT = 10
-LINK_RULES = ISPRules(
+LINK_RULES = ISLRules(
     max_distance_km=1500,
     max_connections_per_satellite=3,
     require_line_of_sight=True,
@@ -64,6 +63,8 @@ def wait_for_switch_events(process, log_path, norad_ids, event):
 
 
 def run_scenario(ryu_port, *, ryu_process=None, ryu_log=None):
+    from src.classes.scenario import Scenario
+
     scenario = Scenario(TEST_CATALOG, LINK_RULES, ryu_port=ryu_port)
     try:
         links = scenario.init(INITIAL_EPOCH)
@@ -87,7 +88,7 @@ def run_scenario(ryu_port, *, ryu_process=None, ryu_log=None):
         print(f"Eventi OpenFlow verificati per {len(norad_ids)} switch.", flush=True)
 
 
-def run_with_local_ryu():
+def run_with_local_ryu(run=run_scenario):
     ryu_manager = which("ryu-manager")
     if ryu_manager is None:
         raise RuntimeError("ryu-manager non trovato. Installa Ryu nella VM ComNetsEmu.")
@@ -116,7 +117,7 @@ def run_with_local_ryu():
                 lambda: ryu_is_listening(port),
                 f"Ryu non risponde sulla porta {port}.",
             )
-            run_scenario(port, ryu_process=process, ryu_log=log_path)
+            run(port, ryu_process=process, ryu_log=log_path)
         finally:
             process.terminate()
             try:

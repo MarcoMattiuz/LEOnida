@@ -12,7 +12,7 @@ except ModuleNotFoundError as error:
         raise
     raise unittest.SkipTest("Richiede le dipendenze ComNetsEmu della VM.") from error
 
-from src.classes.ISP_manager import ISPRules
+from src.classes.ISL_manager import ISLRules
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "assets" / "iris2_scenario_test.json"
@@ -23,7 +23,7 @@ class ScenarioTimelineTest(unittest.TestCase):
         start = datetime(2026, 11, 18, tzinfo=timezone.utc)
         timestamps = [start + timedelta(milliseconds=ms) for ms in (0, 3, 6, 7)]
         end = timestamps[-1]
-        scenario = scenario_module.Scenario(CATALOG, ISPRules(5000, 3))
+        scenario = scenario_module.Scenario(CATALOG, ISLRules(5000, 3))
         self.addCleanup(scenario.close)
 
         bridge_names = set()
@@ -34,7 +34,7 @@ class ScenarioTimelineTest(unittest.TestCase):
 
         network = Mock()
         network.addSwitch.side_effect = add_switch
-        manager = Mock(spec=scenario_module.ISPManager)
+        manager = Mock(spec=scenario_module.ISLManager)
         manager.apply_links.side_effect = lambda links, *_args, **_kwargs: dict(links)
 
         with ExitStack() as stack:
@@ -43,7 +43,7 @@ class ScenarioTimelineTest(unittest.TestCase):
             create_network = stack.enter_context(
                 patch.object(scenario_module, "Containernet", return_value=network)
             )
-            stack.enter_context(patch.object(scenario_module, "ISPManager", return_value=manager))
+            stack.enter_context(patch.object(scenario_module, "ISLManager", return_value=manager))
             timeline = scenario.precalculate(
                 "2026-11-18T01:00:00+01:00", end, timedelta(milliseconds=3)
             )

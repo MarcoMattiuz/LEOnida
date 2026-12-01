@@ -11,9 +11,9 @@ class RyuController(RyuApp):
 
     @set_ev_cls(EventOFPStateChange, MAIN_DISPATCHER)
     def switch_connected(self, event):
-        self.logger.info("Switch satellitare connesso (NORAD %d)", event.datapath.id)
+        self.logger.info("Switch satellitare connesso (%d)", event.datapath.id)
 
     @set_ev_cls(EventOFPStateChange, DEAD_DISPATCHER)
     def switch_disconnected(self, event):
         if event.datapath.id is not None:
-            self.logger.info("Switch satellitare disconnesso (NORAD %d)", event.datapath.id)
+            self.logger.info("Switch satellitare disconnesso (%d)", event.datapath.id)

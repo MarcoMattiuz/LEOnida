@@ -56,7 +56,7 @@ class Gateway:
         return self.position.subpoint(time)
 
 
-class GatewayNode(OVSSwitch):
+class GatewaySwitch(OVSSwitch):
 
     def __init__(self, name: str, gateway: Gateway, **params):
         self.gateway = gateway

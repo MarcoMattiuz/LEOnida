@@ -22,7 +22,7 @@ _WGS84_AXES_KM = (
 
 
 @dataclass(frozen=True)
-class ISPRules:
+class ISLRules:
     max_distance_km: float
     max_connections_per_satellite: int
     require_line_of_sight: bool = False
@@ -64,7 +64,7 @@ def _line_of_sight(start: tuple[float, ...], end: tuple[float, ...]) -> bool:
 
 
 def select_links(
-    positions: Mapping[int, Sequence[float]], rules: ISPRules,
+    positions: Mapping[int, Sequence[float]], rules: ISLRules,
 ) -> dict[tuple[int, int], float]:
     """Seleziona coppie NORAD e distanze in km da posizioni ECEF/ITRS in km."""
     vectors = {}
@@ -103,10 +103,10 @@ def select_links(
     return selected
 
 
-class ISPManager:
+class ISLManager:
     """Riconcilia i propri link Mininet usando posizioni ECEF/ITRS in km."""
 
-    def __init__(self, network: Any, rules: ISPRules) -> None:
+    def __init__(self, network: Any, rules: ISLRules) -> None:
         self._network = network
         self.rules = rules
         self._links: dict[tuple[int, int], _ManagedLink] = {}
