@@ -17,6 +17,7 @@ from comnetsemu.net import Containernet
 from .constellation import Constellation
 from .satellite import Satellite, SatelliteSwitch, _timescale
 from .ISP_manager import ISPManager, ISPRules
+from .calcolo_gateway import generate_global_gateways
 
 
 def _load_constellation(path: Path) -> Constellation:
@@ -68,25 +69,36 @@ def _ovs_bridges() -> set[str]:
 
 
 class Scenario:
-    """Gestisce una rete Containernet di switch satellitari nella VM Linux.
+    """Gestisce una rete Containernet di switch satellitari e gateway nella VM Linux.
 
     `init` e `update` accettano date con fuso orario e restituiscono le distanze
     in km dei link attivi, indicizzate per coppia ordinata di ID NORAD.
     """
 
-    def __init__(self, satellites_file: str | Path, rules: ISPRules) -> None:
+    def __init__(
+        self,
+        satellites_file: str | Path,
+        rules: ISPRules,
+        gw_altitude_km: float = 1200.0,
+        gw_min_elev_deg: float = 15.0,
+    ) -> None:
         self.satellites_file = Path(satellites_file)
         self.rules = rules
+        self.gw_altitude_km = gw_altitude_km
+        self.gw_min_elev_deg = gw_min_elev_deg
+
         self.network: Containernet | None = None
         self.constellation: Constellation | None = None
         self.switches: dict[int, SatelliteSwitch] = {}
+        self.gateways: dict[str, object] = {}
+        self.gateway_positions_km: dict[str, np.ndarray] = {}
         self.epoch: datetime | None = None
         self.positions_km: dict[int, np.ndarray] = {}
         self._manager: ISPManager | None = None
         self._lock = RLock()
 
     def init(self, epoch: str | datetime) -> dict[tuple[int, int], float]:
-        """Carica il catalogo, propaga alla data comune e avvia la rete."""
+        """Carica il catalogo, genera i gateway, propaga alla data comune e avvia la rete."""
         with self._lock:
             if self.network is not None:
                 raise RuntimeError("Chiudi la rete corrente prima di inizializzare lo scenario.")
@@ -97,13 +109,24 @@ class Scenario:
 
             constellation = _load_constellation(self.satellites_file)
             utc, positions = _sample_positions(constellation, epoch)
+
+            gw_configs = generate_global_gateways(
+                altitude_km=self.gw_altitude_km,
+                min_elev_deg=self.gw_min_elev_deg,
+            )
+
             # I nomi brevi separano i bridge da quelli di altre reti nella VM.
             prefix = f"l{uuid4().hex[:4]}"
             switch_names = {
-                norad_id: f"{prefix}{index}"
+                norad_id: f"{prefix}s{index}"
                 for index, norad_id in enumerate(sorted(constellation.satellites), start=1)
             }
-            bridge_names = set(switch_names.values())
+            gw_names = {
+                cfg["id"]: f"{prefix}g{index}"
+                for index, cfg in enumerate(gw_configs, start=1)
+            }
+
+            bridge_names = set(switch_names.values()) | set(gw_names.values())
             if not bridge_names.isdisjoint(_ovs_bridges()):
                 raise RuntimeError("Nomi degli switch già in uso. Ripeti init().")
 
@@ -116,10 +139,19 @@ class Scenario:
                     )
                     for norad_id, name in switch_names.items()
                 }
+                gateways = {
+                    cfg["id"]: network.addSwitch(gw_names[cfg["id"]])
+                    for cfg in gw_configs
+                }
+                gw_positions = {
+                    cfg["id"]: cfg["pos_km"]
+                    for cfg in gw_configs
+                }
+
                 manager = ISPManager(network, self.rules)
                 links = manager.update(positions, switches, switches_started=False)
                 network.start()
-                
+
                 missing_bridges = bridge_names - _ovs_bridges()
                 if missing_bridges:
                     raise RuntimeError(f"Switch OVS non avviati: {', '.join(sorted(missing_bridges))}.")
@@ -129,6 +161,8 @@ class Scenario:
 
             self.constellation = constellation
             self.switches = switches
+            self.gateways = gateways
+            self.gateway_positions_km = gw_positions
             self._manager = manager
             self.epoch = utc
             self.positions_km = positions
@@ -156,5 +190,7 @@ class Scenario:
             self.network = None
             self.constellation = None
             self.switches = {}
+            self.gateways = {}
+            self.gateway_positions_km = {}
             self.epoch = None
             self.positions_km = {}

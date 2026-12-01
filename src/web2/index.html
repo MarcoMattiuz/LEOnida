@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LEOnida — Globo 3D Gateway</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <h1>LEOnida Gateway 3D</h1>
+      <p class="subtitle">Globo interattivo e copertura a terra</p>
+
+      <form id="controls-form" class="controls">
+        <label>
+          Numero Gateway
+          <input id="input-n" type="number" min="4" max="300" value="44" />
+        </label>
+
+        <label>
+          Quota orbitale (km)
+          <input id="input-alt" type="number" min="200" max="36000" step="50" value="1200" />
+        </label>
+
+        <label>
+          Elevazione minima (°)
+          <input id="input-elev" type="number" min="0" max="80" step="1" value="15" />
+        </label>
+
+        <label class="checkbox-row">
+          <input id="input-opt" type="checkbox" checked />
+          Ottimizza su sfera (repulsione)
+        </label>
+
+        <label class="checkbox-row">
+          <input id="input-circles" type="checkbox" checked />
+          Mostra coni di copertura
+        </label>
+
+        <label class="checkbox-row">
+          <input id="input-autorotate" type="checkbox" />
+          Rotazione automatica
+        </label>
+
+        <button id="btn-generate" type="submit">Calcola e Aggiorna</button>
+      </form>
+
+      <div id="status" class="status">Caricamento globo...</div>
+
+      <section class="metrics">
+        <div class="metric"><span>Copertura reale</span><strong id="m-cov">-</strong></div>
+        <div class="metric"><span>Raggio copertura</span><strong id="m-radius">-</strong></div>
+        <div class="metric"><span>Distanza obliqua</span><strong id="m-slant">-</strong></div>
+        <div class="metric"><span>Angolo λ</span><strong id="m-lam">-</strong></div>
+        <div class="metric"><span>Area / GW</span><strong id="m-frac">-</strong></div>
+      </section>
+
+      <section class="gw-info" id="gw-info">
+        <div class="gw-info-title">Gateway selezionato</div>
+        <div id="gw-details" class="gw-details">Clicca un punto arancione sul globo</div>
+      </section>
+    </aside>
+
+    <main id="globe-container">
+      <div class="hint">Trascina per ruotare • Rotellina per zoom • Clicca un gateway per i dettagli</div>
+    </main>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
