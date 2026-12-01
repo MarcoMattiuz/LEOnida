@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from dataclasses import fields
-from datetime import datetime
-from os import getuid
+from dataclasses import dataclass, fields
+from datetime import datetime, timedelta
+from os import getuid, sysconf
 from pathlib import Path
 from subprocess import check_output
 from threading import RLock
@@ -13,10 +13,11 @@ from uuid import uuid4
 
 import numpy as np
 from comnetsemu.net import Containernet
+from mininet.node import RemoteController
 
 from .constellation import Constellation
 from .satellite import Satellite, SatelliteSwitch, _timescale
-from .ISP_manager import ISPManager, ISPRules
+from .ISP_manager import ISPManager, ISPRules, select_links
 
 
 def _load_constellation(path: Path) -> Constellation:
@@ -47,15 +48,19 @@ def _load_constellation(path: Path) -> Constellation:
     return Constellation(satellites)
 
 
-def _sample_positions(
-    constellation: Constellation, epoch: str | datetime
-) -> tuple[datetime, dict[int, np.ndarray]]:
+def _parse_epoch(epoch: str | datetime) -> datetime:
     if isinstance(epoch, str):
         epoch = epoch.strip()
         if epoch.endswith("Z"):
             epoch = epoch[:-1] + "+00:00"
         epoch = datetime.fromisoformat(epoch)
-    utc = Satellite.to_datetime(epoch)
+    return Satellite.to_datetime(epoch)
+
+
+def _sample_positions(
+    constellation: Constellation, epoch: str | datetime
+) -> tuple[datetime, dict[int, np.ndarray]]:
+    utc = _parse_epoch(epoch)
     instant = _timescale().from_datetime(utc)
     return utc, {
         norad_id: satellite.at(instant)
@@ -67,6 +72,31 @@ def _ovs_bridges() -> set[str]:
     return set(check_output(["ovs-vsctl", "list-br"], text=True).splitlines())
 
 
+@dataclass(frozen=True)
+class ScenarioState:
+    """Posizioni ECEF e link selezionati a un singolo istante UTC, in km."""
+
+    utc: datetime
+    positions_km: dict[int, np.ndarray]
+    links_km: dict[tuple[int, int], float]
+
+
+def _check_timeline_memory(samples: int, satellites: int, max_degree: int) -> None:
+    try:
+        free_bytes = sysconf("SC_AVPHYS_PAGES") * sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        return
+
+    max_links = satellites * min(max_degree, satellites - 1) // 2
+    # Stima per data, dizionari, vettori NumPy, link e indice della timeline.
+    estimated_bytes = samples * (512 + 256 * satellites + 128 * max_links)
+    if 0 < free_bytes < estimated_bytes:
+        raise ValueError(
+            f"I {samples:,} stati richiesti superano la memoria libera stimata. "
+            "Accorcia il periodo o aumenta il passo temporale.".replace(",", ".")
+        )
+
+
 class Scenario:
     """Gestisce una rete Containernet di switch satellitari nella VM Linux.
 
@@ -74,19 +104,75 @@ class Scenario:
     in km dei link attivi, indicizzate per coppia ordinata di ID NORAD.
     """
 
-    def __init__(self, satellites_file: str | Path, rules: ISPRules) -> None:
+    def __init__(
+        self, satellites_file: str | Path, rules: ISPRules, *, ryu_port: int | None = None
+    ) -> None:
+        if ryu_port is not None and not 1 <= ryu_port <= 65535:
+            raise ValueError("La porta OpenFlow di Ryu deve essere compresa tra 1 e 65535.")
         self.satellites_file = Path(satellites_file)
         self.rules = rules
+        self.ryu_port = ryu_port
         self.network: Containernet | None = None
         self.constellation: Constellation | None = None
+        self.prepared_constellation: Constellation | None = None
+        self.timeline: dict[datetime, ScenarioState] = {}
         self.switches: dict[int, SatelliteSwitch] = {}
         self.epoch: datetime | None = None
         self.positions_km: dict[int, np.ndarray] = {}
         self._manager: ISPManager | None = None
         self._lock = RLock()
 
+    def precalculate(
+        self, start_utc: str | datetime, end_utc: str | datetime, step: timedelta
+    ) -> dict[datetime, ScenarioState]:
+        """Precalcola il periodo, estremi inclusi, senza modificare la rete."""
+        start = _parse_epoch(start_utc)
+        end = _parse_epoch(end_utc)
+        if end < start:
+            raise ValueError("La fine del periodo deve essere uguale o successiva all'inizio.")
+        if not isinstance(step, timedelta):
+            raise TypeError("Il passo temporale deve essere un timedelta.")
+        if step <= timedelta(0):
+            raise ValueError("Il passo temporale deve essere positivo.")
+
+        with self._lock:
+            constellation = (
+                self.constellation or self.prepared_constellation
+                or _load_constellation(self.satellites_file)
+            )
+            intervals, remainder = divmod(end - start, step)
+            _check_timeline_memory(
+                intervals + bool(remainder) + 1,
+                len(constellation.satellites),
+                self.rules.max_connections_per_satellite,
+            )
+            timeline = {}
+            epoch = start
+            while True:
+                timeline[epoch] = self._calculate_state(constellation, epoch)
+                if epoch == end:
+                    break
+                epoch += min(step, end - epoch)
+
+            self.prepared_constellation = constellation
+            self.timeline = timeline
+            return timeline
+
+    def _calculate_state(self, constellation: Constellation, utc: datetime) -> ScenarioState:
+        _, positions = _sample_positions(constellation, utc)
+        return ScenarioState(utc, positions, select_links(positions, self.rules))
+
+    def _state_at(self, constellation: Constellation, epoch: str | datetime) -> ScenarioState:
+        utc = _parse_epoch(epoch)
+        if not self.timeline:
+            return self._calculate_state(constellation, utc)
+        try:
+            return self.timeline[utc]
+        except KeyError:
+            raise ValueError(f"L'istante {utc.isoformat()} non è presente nel precalcolo.") from None
+
     def init(self, epoch: str | datetime) -> dict[tuple[int, int], float]:
-        """Carica il catalogo, propaga alla data comune e avvia la rete."""
+        """Recupera lo stato alla data comune e avvia la rete."""
         with self._lock:
             if self.network is not None:
                 raise RuntimeError("Chiudi la rete corrente prima di inizializzare lo scenario.")
@@ -95,8 +181,8 @@ class Scenario:
                     "ComNetsEmu richiede i privilegi di amministratore. Avvia lo script con sudo."
                 )
 
-            constellation = _load_constellation(self.satellites_file)
-            utc, positions = _sample_positions(constellation, epoch)
+            constellation = self.prepared_constellation or _load_constellation(self.satellites_file)
+            state = self._state_at(constellation, epoch)
             # I nomi brevi separano i bridge da quelli di altre reti nella VM.
             prefix = f"l{uuid4().hex[:4]}"
             switch_names = {
@@ -110,6 +196,10 @@ class Scenario:
             network = Containernet(controller=None)
             self.network = network
             try:
+                if self.ryu_port is not None:
+                    network.addController(
+                        "ryu", controller=RemoteController, ip="127.0.0.1", port=self.ryu_port
+                    )
                 switches = {
                     norad_id: network.addSwitch(
                         name, cls=SatelliteSwitch, satellite=constellation.satellites[norad_id]
@@ -117,7 +207,7 @@ class Scenario:
                     for norad_id, name in switch_names.items()
                 }
                 manager = ISPManager(network, self.rules)
-                links = manager.update(positions, switches, switches_started=False)
+                links = manager.apply_links(state.links_km, switches, switches_started=False)
                 network.start()
                 
                 missing_bridges = bridge_names - _ovs_bridges()
@@ -130,24 +220,24 @@ class Scenario:
             self.constellation = constellation
             self.switches = switches
             self._manager = manager
-            self.epoch = utc
-            self.positions_km = positions
+            self.epoch = state.utc
+            self.positions_km = state.positions_km
             return links
 
     def update(self, epoch: str | datetime) -> dict[tuple[int, int], float]:
-        """Propaga alla nuova data e riconcilia i link della rete in esecuzione."""
+        """Applica lo stato della data richiesta alla rete in esecuzione."""
         with self._lock:
             if self._manager is None or self.constellation is None:
                 raise RuntimeError("Inizializza lo scenario con init() prima di aggiornarlo.")
 
-            utc, positions = _sample_positions(self.constellation, epoch)
-            links = self._manager.update(positions, self.switches, switches_started=True)
-            self.epoch = utc
-            self.positions_km = positions
+            state = self._state_at(self.constellation, epoch)
+            links = self._manager.apply_links(state.links_km, self.switches, switches_started=True)
+            self.epoch = state.utc
+            self.positions_km = state.positions_km
             return links
 
     def close(self) -> None:
-        """Arresta la rete dello scenario e libera i suoi switch e link."""
+        """Arresta la rete e conserva il precalcolo per un nuovo avvio."""
         with self._lock:
             if self.network is None:
                 return

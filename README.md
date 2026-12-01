@@ -1,4 +1,69 @@
-# Prova Eutelsat con Skyfield
+# LEOnida
+
+## How to run the project
+
+Run the LEOnida commands from the project directory inside the ComNetsEmu VM.
+
+### CLI
+
+Run the scenario as root inside the VM, with `ryu-manager` available.
+
+```sh
+sudo python3 main.py
+```
+
+Il comando avvia Ryu su una porta locale libera, crea gli switch e verifica
+che il controller registri una connessione e una disconnessione per ogni
+satellite. Al termine chiude la rete e il processo Ryu che ha avviato.
+
+### GUI with Vagrant
+
+1. Start the Vagrant VM and open a shell inside it.
+2. Run `sudo python3 -m src.web.web_demo` from the LEOnida directory.
+3. Open `http://127.0.0.1:8000` in the host browser. Vagrant forwards this port to the VM.
+
+### GUI with Multipass
+
+1. Start the Multipass VM and open a shell inside it.
+2. Run `sudo python3 -m src.web.web_demo` from the LEOnida directory.
+3. Find the VM IP with `multipass list` and open `http://<vm-ip>:8000` in the host browser.
+
+## Scenario con controller Ryu
+
+Dalla cartella di LEOnida nella VM ComNetsEmu, avvia Ryu in un terminale.
+
+```sh
+ryu-manager --ofp-listen-host 127.0.0.1 --ofp-tcp-listen-port 6653 src/classes/ryucontroller.py
+```
+
+In un secondo terminale avvia la GUI, indicando la porta OpenFlow.
+
+```sh
+sudo python3 -m src.web.web_demo --ryu-port 6653
+```
+
+Al primo avvio della riproduzione o alla prima selezione di un istante,
+lo scenario avvia gli switch. Ryu registra le
+connessioni OpenFlow 1.3 e identifica ogni satellite con il suo ID NORAD.
+Per usare lo stesso controller già avviato anche dalla CLI, esegui
+`sudo python3 main.py --ryu-port 6653` e osserva gli eventi nel terminale di Ryu.
+La porta HTTP della GUI è `8000`. Nella GUI, `--ryu-port` abilita la connessione
+al controller.
+
+### Timeline della simulazione
+
+Imposta inizio e fine in UTC e scegli l'intervallo tra due aggiornamenti.
+**Precalcola** prepara posizioni e link di tutti gli stati, incluso quello finale.
+**Riproduci** applica gli stati in ordine, aspettando l'intervallo previsto tra
+due stati. Lo slider mette in pausa e applica direttamente l'istante selezionato.
+La quantità di stati da preparare cresce riducendo l'intervallo. Per provare
+un intervallo di 1 ms, parti da una finestra di pochi secondi.
+
+Con `sudo` la riproduzione aggiorna la rete emulata. Il tempo impiegato da
+Open vSwitch per applicare ogni stato si aggiunge all'attesa. Avviando il server
+come utente normale, gli stessi controlli riproducono l'anteprima sul globo.
+
+## Prova Eutelsat con Skyfield
 
 Lo script carica i 29 record GP del file `eutelsat.json`, calcola le posizioni
 iniziali a un istante UTC comune e permette di interrogare latitudine e

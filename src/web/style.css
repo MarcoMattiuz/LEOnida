@@ -21,7 +21,8 @@ body {
 }
 
 .globe-header,
-.globe-status {
+.globe-status,
+.simulation-panel {
     position: absolute;
     margin: 0;
     padding: 0.85rem 1rem;
@@ -52,39 +53,6 @@ body {
 #satellite-status {
     color: #ffd469;
     font-variant-numeric: tabular-nums;
-}
-
-#advance-scenario {
-    margin-top: 0.65rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid #81dee6;
-    border-radius: 0.35rem;
-    background: #81dee6;
-    color: #0b1a27;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-    pointer-events: auto;
-}
-
-#advance-scenario:disabled {
-    border-color: #405468;
-    background: #233346;
-    color: #becddd;
-    cursor: not-allowed;
-}
-
-#advance-scenario[aria-busy="true"] {
-    cursor: progress;
-}
-
-#advance-status {
-    max-width: 17rem;
-}
-
-#advance-status:empty {
-    margin: 0;
 }
 
 .globe-options {
@@ -124,4 +92,172 @@ body {
     left: 50%;
     transform: translate(-50%, -50%);
     text-align: center;
+}
+
+.simulation-panel {
+    right: 1rem;
+    bottom: 1.75rem;
+    left: 1rem;
+    max-width: 60rem;
+    margin-inline: auto;
+    max-height: 65%;
+    overflow: auto;
+    pointer-events: auto;
+    color-scheme: dark;
+    font-size: 0.85rem;
+}
+
+.simulation-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    margin: 0 0 0.65rem;
+}
+
+.simulation-panel h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+#simulation-mode {
+    color: #becddd;
+    font-size: 0.8rem;
+}
+
+.simulation-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(8.5rem, auto) auto;
+    align-items: end;
+    gap: 0.65rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.simulation-fields:has(#custom-step-field:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(8.5rem, auto) minmax(5rem, 0.35fr) auto;
+}
+
+.simulation-field {
+    display: grid;
+    align-content: end;
+    gap: 0.3rem;
+    min-width: 0;
+    color: #becddd;
+}
+
+.simulation-field[hidden] {
+    display: none;
+}
+
+.simulation-panel input:not([type="range"]),
+.simulation-panel select,
+.simulation-panel button {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 2.4rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid #405468;
+    border-radius: 0.35rem;
+    background: #122335;
+    color: #f1f5fb;
+    font: inherit;
+}
+
+.simulation-panel button {
+    padding-inline: 0.85rem;
+    border-color: #81dee6;
+    background: #81dee6;
+    color: #0b1a27;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.simulation-panel button:disabled {
+    border-color: #405468;
+    background: #233346;
+    color: #becddd;
+    cursor: not-allowed;
+}
+
+.simulation-panel :focus-visible {
+    outline: 2px solid #ffd469;
+    outline-offset: 3px;
+}
+
+.playback-controls {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.85rem;
+    margin-top: 0.85rem;
+}
+
+.playback-timeline {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+.timeline-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.6rem;
+    color: #becddd;
+}
+
+.timeline-label time {
+    color: #f1f5fb;
+    font-variant-numeric: tabular-nums;
+}
+
+#timeline-count {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+#timeline-index {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 1.5rem;
+    margin: 0;
+    accent-color: #81dee6;
+}
+
+#simulation-status {
+    min-height: 1em;
+    margin: 0.5rem 0 0;
+    color: #becddd;
+}
+
+#simulation-status[data-error="true"] {
+    color: #ffb6a4;
+}
+
+@media (max-width: 48rem) {
+    .simulation-fields,
+    .simulation-fields:has(#custom-step-field:not([hidden])) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 34rem) {
+    .simulation-panel {
+        right: 0.5rem;
+        left: 0.5rem;
+        padding: 0.7rem 0.8rem;
+    }
+
+    .simulation-fields > label:nth-child(-n + 2),
+    .simulation-fields:has(#custom-step-field:not([hidden])) > button {
+        grid-column: 1 / -1;
+    }
+
+    .playback-controls {
+        align-items: end;
+        gap: 0.55rem;
+    }
 }

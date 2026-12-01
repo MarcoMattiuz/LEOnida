@@ -16,8 +16,6 @@
             <h1>LEOnida</h1>
             <p id="satellite-status" role="status" hidden>Caricamento satelliti…</p>
             <p id="globe-controls">Trascina per ruotare · Scorri per lo zoom</p>
-            <button id="advance-scenario" type="button" aria-describedby="advance-status" disabled>Avanza di 12 ore</button>
-            <p id="advance-status" role="status"></p>
             <details class="globe-options">
                 <summary>Opzioni</summary>
                 <label>
@@ -32,6 +30,51 @@
                 <p id="orbit-status" role="status">Caricamento orbite…</p>
             </details>
         </header>
+        <section class="simulation-panel" aria-labelledby="simulation-title">
+            <div class="simulation-heading">
+                <h2 id="simulation-title">Simulazione</h2>
+                <span id="simulation-mode" hidden>Anteprima grafica</span>
+            </div>
+            <form id="simulation-config">
+                <fieldset id="simulation-fields" class="simulation-fields" disabled>
+                    <label class="simulation-field" for="simulation-start">
+                        Inizio UTC
+                        <input id="simulation-start" type="datetime-local" step="0.001" required>
+                    </label>
+                    <label class="simulation-field" for="simulation-end">
+                        Fine UTC
+                        <input id="simulation-end" type="datetime-local" step="0.001" required>
+                    </label>
+                    <div class="simulation-field">
+                        <label for="simulation-step">Passo temporale</label>
+                        <select id="simulation-step">
+                            <option value="1">1 millisecondo</option>
+                            <option value="1000">1 secondo</option>
+                            <option value="10000" selected>10 secondi</option>
+                            <option value="60000">1 minuto</option>
+                            <option value="custom">Personalizzato</option>
+                        </select>
+                    </div>
+                    <label id="custom-step-field" class="simulation-field" for="custom-step" hidden>
+                        Passo (ms)
+                        <input id="custom-step" type="number" min="1" step="1" inputmode="numeric" disabled required>
+                    </label>
+                    <button id="prepare-simulation" type="submit">Precalcola</button>
+                </fieldset>
+            </form>
+            <div class="playback-controls">
+                <button id="toggle-playback" type="button" disabled>Riproduci</button>
+                <div class="playback-timeline">
+                    <div class="timeline-label">
+                        <label for="timeline-index">Timeline</label>
+                        <time id="timeline-time"></time>
+                        <span id="timeline-count"></span>
+                    </div>
+                    <input id="timeline-index" type="range" min="0" max="0" step="1" value="0" disabled>
+                </div>
+            </div>
+            <p id="simulation-status" role="status">Caricamento della simulazione…</p>
+        </section>
         <p id="globe-status" class="globe-status" role="status">Caricamento del globo…</p>
     </main>
 </body>

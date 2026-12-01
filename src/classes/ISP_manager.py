@@ -148,15 +148,24 @@ class ISPManager:
         self, positions: Mapping[int, Sequence[float]], switches: Mapping[int, Any],
         *, switches_started: bool,
     ) -> dict[tuple[int, int], float]:
+        """Seleziona i link dalle posizioni e li applica alla rete."""
+        if positions.keys() != switches.keys():
+            raise ValueError("Posizioni e switch devono avere gli stessi identificativi NORAD.")
+        selected = select_links(positions, self.rules)
+        return self.apply_links(selected, switches, switches_started=switches_started)
+
+    def apply_links(
+        self, selected: Mapping[tuple[int, int], float], switches: Mapping[int, Any],
+        *, switches_started: bool,
+    ) -> dict[tuple[int, int], float]:
         """Applica uno snapshot completo e restituisce le distanze dei link attivi.
 
         Prima di network.start(), Mininet attaccherà le interfacce all'avvio.
         Gli aggiornamenti successivi collegano esplicitamente le nuove porte a OVS.
         """
         with self._lock:
-            if positions.keys() != switches.keys():
-                raise ValueError("Posizioni e switch devono avere gli stessi identificativi NORAD.")
-            selected = select_links(positions, self.rules)
+            if any(first not in switches or second not in switches for first, second in selected):
+                raise ValueError("Tutti i satelliti dei link devono avere uno switch associato.")
 
             for pair, managed in list(self._links.items()):
                 link = managed.link
@@ -188,4 +197,4 @@ class ISPManager:
                             ) from error
                         raise
                     managed.ready = True
-            return selected
+            return dict(selected)
