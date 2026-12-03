@@ -6,8 +6,8 @@ from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from mininet.cli import CLI
-from mininet.net import Mininet
+from mininet.cli import CLI # type: ignore
+from mininet.net import Mininet # type: ignore
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_scenario_test.json"
