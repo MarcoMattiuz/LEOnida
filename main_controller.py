@@ -26,7 +26,10 @@ def command(*args):
     run(args, check=True, stdout=DEVNULL, timeout=15)
 
 
-def configure_switch(datapath_id, switch, namespace, controller_interface, subnet):
+def configure_switch(
+    datapath_id, switch, namespace, controller_interface, subnet, *,
+    inactivity_probe_ms=1000, max_backoff_ms=1000,
+):
     # Una /30 per switch fa uscire la sessione dal suo bridge LOCAL.
     # Gli switch Mininet condividono la tabella di routing del sistema.
     segment = IPv4Network((int(subnet.network_address) + (datapath_id - 1) * 4, 30))
@@ -41,7 +44,7 @@ def configure_switch(datapath_id, switch, namespace, controller_interface, subne
     command(
         "ovs-vsctl", "--", "--id=@target", "create", "Controller",
         f'target="tcp:{controller_ip}:{OPENFLOW_PORT}"', "connection_mode=in-band",
-        "inactivity_probe=1000", "max_backoff=1000",
+        f"inactivity_probe={inactivity_probe_ms}", f"max_backoff={max_backoff_ms}",
         "--", "set", "Bridge", switch.name, "controller=@target",
     )
     command("ovs-ofctl", "-O", "OpenFlow13", "add-flow", switch.name, "priority=0,actions=NORMAL")

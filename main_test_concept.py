@@ -101,13 +101,25 @@ def main() -> None:
             ], stdout=None, stderr=None) as ryu:
                 try:
                     for slot, (switch, intf) in enumerate(targets, start=1):
-                        configure_switch(slot, switch, namespace, intf.name, control_subnet)
+                        configure_switch(
+                            slot, switch, namespace, intf.name, control_subnet,
+                            inactivity_probe_ms=0, max_backoff_ms=2000,
+                        )
 
                     expected = [
                         f"RX OFPSwitchFeatures dpid={int(switch.dpid, 16)} "
                         for switch, _ in targets
                     ]
                     wait_for_messages(ryu, log, *expected)
+                    # In OVS 2.13 il cambio di backoff riapplica la configurazione
+                    # della sonda quando le sessioni OpenFlow sono gia attive.
+                    updates = ["ovs-vsctl"]
+                    for switch, _ in targets:
+                        updates.extend((
+                            "--", "set", "Controller", switch.name,
+                            "inactivity_probe=0", "max_backoff=1000",
+                        ))
+                    command(*updates)
                     CLI(net)
                 finally:
                     ryu.terminate()

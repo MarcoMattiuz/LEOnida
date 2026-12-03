@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 """Inizializza lo scenario di prova LEOnida."""
 
 from argparse import ArgumentParser
@@ -13,13 +12,13 @@ from src.classes.ISL_manager import ISLRules
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_scenario_test.json"
+TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_positions_100.json"
 INITIAL_EPOCH = "2026-11-18T00:00:00Z"
 RYU_APP = PROJECT_ROOT / "src" / "classes" / "ryucontroller.py"
 RYU_HOST = "127.0.0.1"
 OPENFLOW_TIMEOUT = 10
 LINK_RULES = ISLRules(
-    max_distance_km=1500,
+    max_distance_km=3000,
     max_connections_per_satellite=3,
     require_line_of_sight=True,
 )
@@ -52,7 +51,7 @@ def wait_for_switch_events(process, log_path, norad_ids, event):
         missing.difference_update(
             norad_id
             for norad_id in norad_ids
-            if f"Switch satellitare {event} (NORAD {norad_id})" in log
+            if f"Switch satellitare {event} ({norad_id})" in log
         )
         return not missing
 
@@ -143,40 +142,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-=======
-"""Inizializza lo scenario di prova LEOnida."""
-
-from pathlib import Path
-
-from src.classes.ISP_manager import ISPRules
-from src.classes.scenario import Scenario
-
-
-TEST_CATALOG = Path(__file__).resolve().parent / "assets" / "iris2_leo_synthetic.json"
-INITIAL_EPOCH = "2026-11-18T00:00:00Z"
-LINK_RULES = ISPRules(
-    max_distance_km=1500,
-    max_connections_per_satellite=3,
-    require_line_of_sight=True,
-)
-
-
-def main() -> None:
-    scenario = Scenario(TEST_CATALOG, LINK_RULES)
-    try:
-        links = scenario.init(INITIAL_EPOCH)
-        print(
-            f"Scenario inizializzato a {INITIAL_EPOCH} "
-            f"con {len(scenario.switches)} satelliti e {len(links)} ISL."
-        )
-        for (first, second), distance_km in sorted(links.items()):
-            print(f"NORAD {first} ↔ {second} ({distance_km:.2f} km)")
-    except PermissionError as exc:
-        raise SystemExit(str(exc)) from None
-    finally:
-        scenario.close()
-
-
-if __name__ == "__main__":
-    main()
->>>>>>> calcolo_GW
