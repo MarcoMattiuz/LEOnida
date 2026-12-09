@@ -1,8 +1,14 @@
+"""
+    Programma porte switch
+    Routing con Dijkstra
+    Gestisce Handover
+"""
+
 import json
-
 import numpy as np # type: ignore
+from datetime import datetime
 
-from ryu.lib.packet import ether_types, in_proto # type: ignore
+from ryu.lib.packet import ether_types, in_proto, packet, udp# type: ignore
 from ryu.base.app_manager import RyuApp # type: ignore
 from ryu.controller.ofp_event import EventOFPStateChange, EventOFPSwitchFeatures, EventOFPPacketIn # type: ignore
 from ryu.lib import hub # type: ignore
@@ -37,6 +43,9 @@ class RyuController(RyuApp):
     MAX_ISL_RANGE_KM  = 5000.0 # portata massima di un link satellite-satellite
     MIN_ELEVATION_DEG = 10.0   # elevazione minima per un link terra-satellite
 
+    EPOCH_UDP_PORT = 7002
+
+
     def __init__(self, *args, **kwargs):
         super(RyuController, self).__init__(*args, **kwargs)
 
@@ -44,6 +53,8 @@ class RyuController(RyuApp):
         self.graph     = np.zeros((0, 0), int) # matrice NxN che rappresenta il grafo della rete
         self.id_to_idx = {}                    # node_id -> indice nella matrice
         self.idx_to_id = []                    # indice nella matrice -> node_id
+        self.epoch     = None                  # epoca presa in considerazione
+
 
     def update_graph(self, nodes_in):
         #? converte nodes_in in grafo -> nodes_is è una lista di tuple (node_id, (x, y, z)))
@@ -80,6 +91,7 @@ class RyuController(RyuApp):
 
         links = (isl | gsl) & ~np.eye(n, dtype=bool)
         self.graph = np.where(links, dist, 0.0)
+
 
     def dijkstra(self, graph, src, dst):
         # graph: matrice NxN, graph[i][j] = peso del link i->j (distanza)
@@ -124,6 +136,7 @@ class RyuController(RyuApp):
         path.reverse()
         return path, dist[dst]
 
+
     def process_payload(self, payload):
         # il payload ha il seguente formato:
         #{
@@ -147,6 +160,7 @@ class RyuController(RyuApp):
         src_id, dst_id = ids[0], ids[1]
         
         return src_id, dst_id, nodes_in
+
     
     def send_packet_out(self, dp, data, out_port):
         # Spedisce `data` (bytes) dallo switch `dp`.
@@ -170,7 +184,17 @@ class RyuController(RyuApp):
             data=pkt.data,
         ))
 
-    def handle_packet_in(self, pkt, dp, in_port):
+
+    def add_flow(self, dp, prs, match, intsr, pri):
+        dp.send_msg(prs.OFPFlowMod(
+            datapath=dp,
+            priority=pri,
+            match=match,
+            instructions=intsr
+        ))
+
+
+    def _handle_packet_in(self, pkt, dp, in_port):
         payload = pkt.protocols[-1] # il payload è l'ultimo elemento, i byte dopo l'header Ethernet
         if not isinstance(payload, (bytes, bytearray)):
             return
@@ -179,22 +203,51 @@ class RyuController(RyuApp):
         src, dst, nodes_in = self.process_payload(payload)
         self.update_graph(nodes_in)
 
-        path, _   = self.dijkstra(self.graph, src, dst)
+        path_idx, _   = self.dijkstra(self.graph, src, dst)
+        path = [self.idx_to_id[i] for i in path_idx]
+        
         path_byte = json.dumps(path).encode("utf-8") # conv in byte 
         self.send_packet_out(dp=dp, data=path_byte, out_port=in_port)
 
 
+    def _handle_traffic(self, event, pkt):
+        msg     = event.msg  
+        dp      = msg.datapath
+        in_port = msg.match['in_port'] 
+
+        pkt = packet.Packet(msg.data)
+        eth = packet.Packet(msg.data).get_protocol(ethernet.ethernet)
+        
+        # Scarta pkts che non deve gestire
+        if eth.src == self.CONTROLLER_MAC:             return # il PACKET_OUT tornato indietro da un vicino
+        if eth.ethertype == ether_types.ETH_TYPE_LLDP: return 
+
+        if eth.ethertype == self.ETH_DATA:
+            self._handle_packet_in(pkt=pkt, dp=dp, in_port=in_port)
+
+
+    def _handle_epoch(self, datapath, pkt):        
+        data = json.loads(pkt.protocols[-1])
+        sequence = data["seq"]
+        epoch = datetime.fromisoformat(data["epoch_utc"].replace("Z", "+00:00"))
+
+        if sequence <= self.epoch_sequence: return  # ripetizione o messaggio vecchio
+
+        self.epoch = epoch
+
+        
     # HANDLERS -----------------------------------------------------------------------------------------------
     @set_ev_cls(EventOFPStateChange, [MAIN_DISPATCHER, DEAD_DISPATCHER])
-    def _state_change(self, ev):
-        dp = ev.datapath
-        if ev.state == MAIN_DISPATCHER:
+    def _state_change(self, event):
+        dp = event.datapath
+        if event.state == MAIN_DISPATCHER:
             self.datapaths[dp.id] = dp
             self.logger.info("Switch connesso (%d)", dp.id)
-        elif ev.state == DEAD_DISPATCHER and dp.id is not None:
+        elif event.state == DEAD_DISPATCHER and dp.id is not None:
             self.datapaths.pop(dp.id, None)
             self.logger.info("Switch disconnesso (%d)", dp.id)
-        
+
+
     @set_ev_cls(EventOFPSwitchFeatures, CONFIG_DISPATCHER)
     def _install_switch_flows(self, event):
         """
@@ -209,7 +262,7 @@ class RyuController(RyuApp):
         - Priority : per scegliere quale regola, in caso di più match, vince
         - Actions  : cosa fare con il pacchetto
         - Counters : dice quanti byte e pacchetti hanno usato la regola
-        - Timeout  : dopo quanto la regola si cancella da sola
+        - Timeout  : dopo quanto la regola si cancella da sola 
 
         Quindi quando uno switch si collega si stabiliscono le regole di inoltro.
         """
@@ -217,35 +270,35 @@ class RyuController(RyuApp):
         prs = dp.ofproto_parser  # classi dei messaggi
         ofp = dp.ofproto         # costanti del protocollo
 
-        #? FIRST RULE: i pacchetti che arrivano dagli switch inviali al controller
+        #? FIRST RULE: gestione normale traffico 
         match = prs.OFPMatch()
+        actions = [
+            prs.OFPActionOutput(ofp.OFPP_NORMAL)
+        ] 
+        instructions = [
+            prs.OFPInstructionActions(ofp.OFPIT_APPLY_ACTIONS, actions)
+        ]
+        self.add_flow(dp=dp, prs=prs, match=match, intsr=instructions, pri=self.PRIO_LOW)
+
+        #? SECOND RULE: i pacchetti che arrivano agli switch inviali al controller
+        match = prs.OFPMatch(eth_type=self.ETH_DATA)
         actions = [
             prs.OFPActionOutput(ofp.OFPP_CONTROLLER, ofp.OFPCML_NO_BUFFER)  # pacchetto intero al Controller
         ]
         instructions = [
             prs.OFPInstructionActions(ofp.OFPIT_APPLY_ACTIONS, actions)
         ]
-        dp.send_msg(prs.OFPFlowMod(
-            datapath=dp,
-            priority=self.PRIO_LOW,
-            match=match,
-            instructions=instructions
-        ))
+        self.add_flow(dp=dp, prs=prs, match=match, intsr=instructions, pri=self.PRIO_HIGH)
+
 
     @set_ev_cls(EventOFPPacketIn, MAIN_DISPATCHER)
-    def _packet_in(self, ev):
-        msg     = ev.msg  
-        dp      = msg.datapath
-        in_port = msg.match['in_port'] 
+    def _packet_in(self, event):
+        pkt = packet.Packet(event.msg.data)
+        udp_hdr = pkt.get_protocol(udp.udp)
+        if udp_hdr is not None and udp_hdr.dst_port == self.EPOCH_UDP_PORT:
+            self._handle_epoch(event.msg.datapath, pkt)
+            return
+        self._handle_traffic(event, pkt)
 
-        pkt = packet.Packets(msg.data)
-        eth = packet.Packet(msg.data).get_protocol(ethernet.ethernet)
-        
-        # Scarta pkts che non deve gestire
-        if eth.src == self.CONTROLLER_MAC:             return # il PACKET_OUT tornato indietro da un vicino
-        if eth.ethertype == ether_types.ETH_TYPE_LLDP: return 
-
-        if eth.ethertype == self.ETH_DATA:
-            self.handle_packet_in(pkt=pkt, dp=dp, in_port=in_port)
 
     # --------------------------------------------------------------------------------------------------------

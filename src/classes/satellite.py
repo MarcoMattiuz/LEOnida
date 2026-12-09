@@ -122,7 +122,7 @@ class SatelliteSwitch(OVSSwitch):
         self.satellite = satellite                       # oggetto Satellite (i dati)
         dpid = satellite.NORAD_CAT_ID                    # in esadecimale su 16 cifre, cosi' il controller riconosce il satellite
         params.setdefault("dpid", format(dpid, "016x"))
-        params.setdefault("protocols", "OpenFlow13")     # Ryu con OpenFlow 1.3
+        params.setdefault("protocols", "OpenFlow13")     
         super().__init__(name, **params)                 # crea lo switch Open vSwitch vero e proprio
 
     def at(self, time):

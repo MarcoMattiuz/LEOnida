@@ -30,7 +30,7 @@ class GatewayRadioConfig:
 
 @dataclass(frozen=True)
 class Gateway:
-    """Identita', posizione e capacita' di un gateway; nessun collegamento attivo."""
+    # Identita', posizione e capacita' di un gateway; nessun collegamento attivo
 
     id: str
     name: str
@@ -39,12 +39,8 @@ class Gateway:
 
     @classmethod
     def from_dict(cls, record: dict) -> Gateway:
-        """Costruisce i dati annidati da un record gia' letto dal futuro loader."""
-        return cls(**dict(
-            record,
-            position=GeoPosition(**record["position"]),
-            radio=GatewayRadioConfig(**record["radio"]),
-        ))
+        # Costruisce i dati annidati da un record gia' letto dal futuro loader
+        return cls(**dict(record, position=GeoPosition(**record["position"]), radio=GatewayRadioConfig(**record["radio"]))) # type: ignore
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -60,6 +56,7 @@ class GatewaySwitch(OVSSwitch):
 
     def __init__(self, name: str, gateway: Gateway, **params):
         self.gateway = gateway
+        params.setdefault("protocols", "OpenFlow13")
         super().__init__(name, **params)
 
     def at(self, time=None):

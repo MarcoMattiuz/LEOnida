@@ -14,5 +14,3 @@ scala 1:110 milioni**, da usare come riferimento geografico sul globo 3D.
 Il JSON registra URL, licenza e SHA-256 dei byte della sorgente scaricata
 per consentire di identificare la copia usata. La geometria e' inclusa
 localmente: la visualizzazione non deve scaricare mappe durante l'uso.
-
-Made with Natural Earth.
