@@ -12,14 +12,14 @@ from src.classes.ISL_manager import ISLRules
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_positions_100.json"
+TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_leo_synthetic.json"
 INITIAL_EPOCH = "2026-11-18T00:00:00Z"
 RYU_APP = PROJECT_ROOT / "src" / "classes" / "ryucontroller.py"
 RYU_HOST = "127.0.0.1"
 OPENFLOW_TIMEOUT = 10
 LINK_RULES = ISLRules(
-    max_distance_km=3000,
-    max_connections_per_satellite=3,
+    max_distance_km=6500,
+    max_connections_per_satellite=4,
     require_line_of_sight=True,
 )
 
@@ -67,10 +67,20 @@ def run_scenario(ryu_port, *, ryu_process=None, ryu_log=None):
 
     scenario = Scenario(TEST_CATALOG, LINK_RULES, ryu_port=ryu_port)
     try:
+        print("Avvio della topologia. L'epoch iniziale verrà inviata quando la rete è pronta.", flush=True)
         links = scenario.init(INITIAL_EPOCH)
         norad_ids = tuple(scenario.switches)
         if ryu_process is not None:
             wait_for_switch_events(ryu_process, ryu_log, norad_ids, "connesso")
+            epoch_message = f"Epoch simulata ricevuta (NORAD {norad_ids[0]}, "
+            wait_for_ryu(
+                ryu_process,
+                lambda: any(
+                    epoch_message in line and line.endswith(f": {INITIAL_EPOCH}")
+                    for line in ryu_log.read_text(encoding="utf-8", errors="replace").splitlines()
+                ),
+                "Ryu non ha registrato l'epoch iniziale.",
+            )
         elif not scenario.network.waitConnected(timeout=OPENFLOW_TIMEOUT):
             raise RuntimeError(f"Connessione a Ryu sulla porta {ryu_port} incompleta.")
         print(
@@ -86,6 +96,7 @@ def run_scenario(ryu_port, *, ryu_process=None, ryu_log=None):
     if ryu_process is not None:
         wait_for_switch_events(ryu_process, ryu_log, norad_ids, "disconnesso")
         print(f"Eventi OpenFlow verificati per {len(norad_ids)} switch.", flush=True)
+        print(f"Epoch iniziale confermata da Ryu: {INITIAL_EPOCH} (NORAD {norad_ids[0]}).", flush=True)
 
 
 def run_with_local_ryu(run=run_scenario):

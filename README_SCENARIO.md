@@ -15,22 +15,32 @@
 
 Ogni coppia in `links_km` compare una sola volta, con l'ID più piccolo per primo. [`select_links()`](src/classes/ISL_manager.py) calcola la distanza tra le coppie di satelliti, applica una distanza massima e, se richiesto, verifica la linea di vista rispetto all'ellissoide terrestre. Poi seleziona i link dal più corto al più lungo rispettando il limite di connessioni di entrambi i satelliti. Il valore nel dizionario è la distanza geometrica e può essere usato come costo di un arco nel grafo di routing.
 
-[`ISLManager`](src/classes/ISL_manager.py) mantiene anche `_links`, il registro dei collegamenti Mininet effettivamente creati. La chiave è la stessa coppia di ID NORAD e il valore contiene il link Mininet, con le interfacce alle due estremità, e il flag `ready`. Durante un aggiornamento il gestore conserva i link pronti ancora selezionati, rimuove quelli usciti dalla selezione e collega a OVS le interfacce dei nuovi link. Al primo `update()` ricrea anche i link di `init()` ancora selezionati, perché erano stati registrati prima dell'avvio con `ready=False`.
+La timeline preparata usa un bridge OVS interno senza controller. Ogni switch
+satellitare vi si collega con porte patch, riutilizzabili fino al limite di ISL
+simultanei. Le regole OpenFlow del bridge associano le porte in entrambe le
+direzioni per le coppie attive. A ogni epoch, un unico aggiornamento atomico
+applica le nuove associazioni. Gli eventi OpenFlow delle porte descrivono i
+collegamenti permanenti al bridge. Per conoscere le adiacenze tra satelliti
+a un dato epoch si consulta `ScenarioState.links_km`.
 
 ## Timeline e ciclo dello scenario
 
 `Scenario.timeline` è un **`dict[datetime, ScenarioState]`**. La chiave è l'epoch di simulazione normalizzata in UTC. Il valore contiene `utc`, `positions_km` e `links_km` per quell'istante. La timeline contiene quindi una fotografia delle posizioni e della topologia a ogni passo.
 
 1. **`precalculate(inizio, fine, passo)`** calcola tutta la timeline in memoria prima di toccare la rete. Include entrambi gli estremi, anche quando l'ultimo intervallo è più corto del passo.
-2. **`init(epoch)`** recupera lo stato iniziale, crea un `SatelliteSwitch` per ogni satellite, aggiunge gli ISL e avvia la rete. Richiede i privilegi di Mininet nella VM. Con `ryu_port`, gli switch puntano a un controller in ascolto su `127.0.0.1` nella VM.
-3. **`update(epoch)`** recupera lo stato richiesto e applica le differenze agli ISL della rete in esecuzione. Aggiorna anche `scenario.epoch` e `scenario.positions_km`. Sia `init()` sia `update()` restituiscono il dizionario dei link applicati.
+2. **`prepare_network(epoch)`** crea o riusa la rete con le porte patch e applica i collegamenti dell'istante richiesto. Richiede i privilegi di Mininet nella VM. Con `ryu_port`, gli switch satellitari puntano al controller in ascolto su `127.0.0.1` nella VM.
+3. **`update(epoch)`** applica la topologia richiesta e aggiorna `scenario.epoch` e `scenario.positions_km`. Restituisce il dizionario dei link attivi.
 4. **`close()`** arresta la rete e conserva la timeline in memoria per un nuovo avvio.
 
-Quando la timeline è popolata, `init()` e `update()` richiedono un epoch presente esattamente nel dizionario. Con la timeline vuota, calcolano lo stato dell'istante richiesto al momento della chiamata.
+La CLI avvia direttamente un singolo stato con `init(epoch)`. In questo ciclo
+[`ISLManager`](src/classes/ISL_manager.py) crea i collegamenti Mininet e li
+aggiunge o rimuove al bisogno durante `update()`. Gli istanti richiesti devono
+appartenere alla timeline quando è presente. Con la timeline vuota, `init()`
+e `update()` calcolano lo stato al momento della chiamata.
 
 ### Esempio nella VM
 
-Esegui il codice dalla directory di LEOnida. La parte da `init()` in poi richiede `sudo`.
+Esegui il codice dalla directory di LEOnida. La parte da `prepare_network()` in poi richiede `sudo`.
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -53,7 +63,7 @@ timeline = scenario.precalculate(inizio, inizio + timedelta(seconds=65), passo)
 print(timeline[inizio].links_km)
 
 try:
-    scenario.init(inizio)
+    scenario.prepare_network(inizio)
     link_attivi = scenario.update(inizio + passo)
     print(link_attivi)
 finally:

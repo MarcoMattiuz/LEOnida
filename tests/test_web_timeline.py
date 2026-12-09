@@ -1,6 +1,9 @@
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
+from email.message import Message
+from http import HTTPStatus
+from io import BytesIO
 from threading import Condition
 from time import monotonic
 from types import SimpleNamespace
@@ -47,10 +50,11 @@ class RecordedScenario:
         }
         return self.timeline
 
-    def init(self, utc):
-        self.network = object()
-        self.constellation = self.prepared_constellation
-        return self.record("init", utc)
+    def prepare_network(self, utc):
+        if self.network is None:
+            self.network = object()
+            self.constellation = self.prepared_constellation
+        return self.record("prepare", utc)
 
     def update(self, utc):
         return self.record("update", utc)
@@ -99,8 +103,9 @@ class WebTimelineTest(unittest.TestCase):
         end = START + timedelta(milliseconds=1100)
         web.configure(START.isoformat(), end.isoformat(), 500)
 
-        self.assert_snapshot(web, 0, START)
-        self.assertEqual(scenario.applied, [])
+        self.assertTrue(self.assert_snapshot(web, 0, START)["timeline"]["network_ready"])
+        self.assertEqual([(action, utc) for action, utc, _ in scenario.applied], [("prepare", START)])
+        network = scenario.network
         web.playback(True)
         self.assertFalse(scenario.wait_for_calls(2, 0.1))
         self.assertTrue(scenario.wait_for_calls(2, 5))
@@ -115,12 +120,93 @@ class WebTimelineTest(unittest.TestCase):
 
         self.assertEqual(
             [(action, utc) for action, utc, _ in scenario.applied],
-            [("init", START), ("update", first), ("update", second), ("update", end)],
+            [("prepare", START), ("update", first), ("update", second), ("update", end)],
         )
+        self.assertIs(scenario.network, network)
         _, _, applied_times = zip(*scenario.applied)
         self.assertGreaterEqual(applied_times[1] - applied_times[0], 0.45)
         self.assertGreaterEqual(applied_times[2] - resumed, 0.45)
         self.assertGreaterEqual(applied_times[3] - applied_times[2], 0.08)
+
+    def test_playback_speed_scales_the_remaining_wait_without_changing_epochs(self):
+        scenario, web = self.create_web_scenario()
+        end = START + timedelta(seconds=25)
+        web.configure(START, end, 10000)
+        self.assertEqual(self.assert_snapshot(web, 0, START)["timeline"]["speed"], 1)
+        network = scenario.network
+
+        with web._condition, patch.object(web_demo, "monotonic", return_value=100.0) as clock:
+            web.playback(speed=10)
+            self.assertEqual(self.assert_snapshot(web, 0, START)["timeline"]["speed"], 10)
+            self.assertEqual(len(scenario.applied), 1)
+
+            web.playback(True)
+            self.assertEqual(web._deadline, 101.0)
+            clock.return_value = 100.5
+            web.playback(speed=5)
+            self.assertEqual(web._deadline, 101.5)
+            snapshot = self.assert_snapshot(web, 0, START, playing=True)
+            self.assertEqual(snapshot["timeline"]["speed"], 5)
+            self.assertEqual(snapshot["timeline"]["step_ms"], 10000)
+            self.assertEqual(snapshot["timeline"]["sample_count"], 4)
+            web.playback(False)
+
+        web.seek(3)
+        self.assertEqual(self.assert_snapshot(web, 3, end)["timeline"]["speed"], 5)
+        web.configure(START, end, 10000)
+        self.assertEqual(self.assert_snapshot(web, 0, START)["timeline"]["speed"], 5)
+        self.assertIs(scenario.network, network)
+        self.assertEqual(
+            [(action, utc) for action, utc, _ in scenario.applied],
+            [("prepare", START), ("update", end), ("prepare", START)],
+        )
+
+    def test_default_timeline_prepares_the_network_on_first_seek(self):
+        scenario, web = self.create_web_scenario()
+        self.assertIsNone(scenario.network)
+        self.assert_snapshot(web, 0, START)
+
+        web.seek(1)
+        network = scenario.network
+        web.seek(0)
+        self.assertIsNotNone(network)
+        self.assertIs(scenario.network, network)
+        self.assertEqual(
+            [(action, utc) for action, utc, _ in scenario.applied],
+            [("prepare", START + timedelta(milliseconds=web_demo.DEFAULT_STEP_MS)), ("update", START)],
+        )
+
+    def test_configuration_failure_reports_error_and_preserves_previous_timeline(self):
+        scenario, web = self.create_web_scenario()
+        web.seek(1)
+        previous_timeline = scenario.timeline
+        start = START + timedelta(hours=1)
+        request = json.dumps({"start_utc": start.isoformat(), "end_utc": start.isoformat(), "step_ms": 1})
+        handler = object.__new__(web_demo.PageHandler)
+        handler._web_scenario = web
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/json"
+        handler.headers["Content-Length"] = str(len(request))
+        handler.rfile = BytesIO(request.encode("utf-8"))
+
+        def fail_preparation(_utc):
+            scenario.close()
+            raise ValueError("OVS error")
+
+        with patch.object(scenario, "prepare_network", side_effect=fail_preparation):
+            with patch.object(handler, "log_error"):
+                status, body = handler._timeline_response("/api/configure")
+
+        self.assertEqual(status, HTTPStatus.INTERNAL_SERVER_ERROR)
+        self.assertEqual(json.loads(body)["error"], web_demo.NETWORK_PREPARATION_ERROR)
+        self.assertIs(scenario.timeline, previous_timeline)
+        snapshot = self.assert_snapshot(web, 1, START + timedelta(milliseconds=web_demo.DEFAULT_STEP_MS))
+        self.assertEqual(snapshot["timeline"]["error"], web_demo.NETWORK_PREPARATION_ERROR)
+        self.assertIsNone(scenario.network)
+
+        web.seek(0)
+        self.assertIsNotNone(scenario.network)
+        self.assertIsNone(self.assert_snapshot(web, 0, START)["timeline"]["error"])
 
     def test_seeks_precisely_and_replaces_the_prepared_window(self):
         scenario, web = self.create_web_scenario(uid=501)

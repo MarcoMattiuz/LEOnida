@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 TEST_CATALOG = PROJECT_ROOT / "assets" / "iris2_scenario_test.json"
 RYU_APP = PROJECT_ROOT / "src" / "classes" / "ryucontroller.py"
 
-from main_controller import (
+from tests.main_controller import (
     OBSERVER,
     OPENFLOW_PORT,
     command,

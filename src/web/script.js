@@ -12,6 +12,7 @@ const stepInput = document.getElementById("simulation-step");
 const customStepField = document.getElementById("custom-step-field");
 const customStepInput = document.getElementById("custom-step");
 const playbackButton = document.getElementById("toggle-playback");
+const playbackSpeed = document.getElementById("playback-speed");
 const timelineInput = document.getElementById("timeline-index");
 const timelineTime = document.getElementById("timeline-time");
 const timelineCount = document.getElementById("timeline-count");
@@ -212,11 +213,13 @@ async function showSimulation() {
         const clock = formattedUtc(epoch, showMilliseconds);
         const position = sampleNumber.format(index + 1);
         const count = sampleNumber.format(timeline.sample_count);
+        const needsPreparation = snapshot.can_advance && !timeline.network_ready;
 
         simulationFields.disabled = busy;
-        playbackButton.disabled = busy;
+        playbackButton.disabled = busy || needsPreparation;
         playbackButton.textContent = timeline.playing ? "Pausa" : "Riproduci";
-        timelineInput.disabled = busy || lastIndex === 0;
+        playbackSpeed.disabled = busy;
+        timelineInput.disabled = busy || needsPreparation || lastIndex === 0;
         timelineInput.max = lastIndex;
         timelineInput.value = index;
         timelineInput.setAttribute("aria-valuetext", `${clock}, campione ${position} di ${count}`);
@@ -228,6 +231,10 @@ async function showSimulation() {
     function display(next) {
         if (scene && next.epoch_utc !== snapshot?.epoch_utc) {
             drawSnapshot(scene, geometry, next);
+        }
+        const speed = next.timeline.speed ?? 1;
+        if (!snapshot || speed !== (snapshot.timeline.speed ?? 1)) {
+            playbackSpeed.value = String(speed);
         }
         snapshot = next;
         simulationMode.hidden = snapshot.can_advance !== false;
@@ -304,7 +311,7 @@ async function showSimulation() {
         populateConfiguration(snapshot.timeline);
         const message = snapshot.can_advance === false
             ? "Avvia il server con sudo per aggiornare la rete."
-            : "";
+            : snapshot.timeline.network_ready ? "" : "Premi Precalcola per preparare la rete.";
         showStatus(snapshot.timeline.error || message, Boolean(snapshot.timeline.error));
         schedulePoll();
     } catch (error) {
@@ -333,7 +340,7 @@ async function showSimulation() {
             start_utc: new Date(start).toISOString(),
             end_utc: new Date(end).toISOString(),
             step_ms,
-        }, "Precalcolo dell’intervallo in corso…", () => "Intervallo pronto.");
+        }, "Preparazione dell’intervallo in corso…", () => "Intervallo pronto.");
     });
 
     playbackButton.addEventListener("click", () => {
@@ -345,6 +352,13 @@ async function showSimulation() {
                 if (timeline.playing) return "Riproduzione in corso.";
                 return timeline.sample_count === 1 ? "Campione caricato." : "Fine dell’intervallo.";
             });
+    });
+
+    playbackSpeed.addEventListener("change", async () => {
+        await changeTimeline("/api/playback", { speed: Number(playbackSpeed.value) },
+            "Aggiornamento della velocità…",
+            (timeline) => `Velocità impostata a ${timeline.speed ?? 1}×.`);
+        playbackSpeed.value = String(snapshot.timeline.speed ?? 1);
     });
 
     timelineInput.addEventListener("input", () => {

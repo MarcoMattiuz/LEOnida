@@ -188,8 +188,8 @@ body {
 
 .playback-controls {
     display: grid;
-    grid-template-columns: 6rem minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: 6rem 5rem minmax(0, 1fr);
+    align-items: end;
     gap: 0.85rem;
     margin-top: 0.85rem;
 }
@@ -257,7 +257,10 @@ body {
     }
 
     .playback-controls {
-        align-items: end;
         gap: 0.55rem;
+    }
+
+    .playback-timeline {
+        grid-column: 1 / -1;
     }
 }

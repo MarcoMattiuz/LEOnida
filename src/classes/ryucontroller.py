@@ -1,14 +1,30 @@
 """Applicazione Ryu per gli switch satellitari di LEOnida."""
 
+import json
+from datetime import datetime, timedelta
+from uuid import UUID
+
 from ryu.base.app_manager import RyuApp
-from ryu.controller.handler import DEAD_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
-from ryu.controller.ofp_event import EventOFPStateChange, EventOFPSwitchFeatures
-from ryu.controller.handler import CONFIG_DISPATCHER
+from ryu.controller.handler import CONFIG_DISPATCHER, DEAD_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
+from ryu.controller.ofp_event import EventOFPPacketIn, EventOFPStateChange, EventOFPSwitchFeatures
+from ryu.lib.packet import ipv4, packet, udp
 from ryu.ofproto import ofproto_v1_3
+
+
+EPOCH_UDP_PORT = 7002
+EPOCH_IPV4_DESTINATION = "192.0.2.255"
+EPOCH_FLOW_COOKIE = 0x4C454F4E49444101
 
 
 class RyuController(RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.epoch = None
+        self.epoch_run_id = None
+        self.epoch_sequence = 0
+        self._retired_epoch_runs = set()
 
     @set_ev_cls(EventOFPStateChange, MAIN_DISPATCHER)
     def switch_connected(self, event):
@@ -20,7 +36,7 @@ class RyuController(RyuApp):
             self.logger.info("Switch satellitare disconnesso (%d)", event.datapath.id)
 
     @set_ev_cls(EventOFPSwitchFeatures, CONFIG_DISPATCHER)
-    def install_probe_flow(self, event):
+    def install_probe_flows(self, event):
         datapath = event.msg.datapath
         parser = datapath.ofproto_parser
         ofp = datapath.ofproto
@@ -39,6 +55,64 @@ class RyuController(RyuApp):
             match=match,
             instructions=instructions,
         ))
+
+        epoch_actions = [parser.OFPActionOutput(ofp.OFPP_CONTROLLER, ofp.OFPCML_NO_BUFFER)]
+        datapath.send_msg(parser.OFPFlowMod(
+            datapath=datapath,
+            cookie=EPOCH_FLOW_COOKIE,
+            priority=120,
+            match=parser.OFPMatch(
+                eth_type=0x0800, ip_proto=17, ipv4_dst=EPOCH_IPV4_DESTINATION,
+                udp_dst=EPOCH_UDP_PORT,
+            ),
+            instructions=[parser.OFPInstructionActions(ofp.OFPIT_APPLY_ACTIONS, epoch_actions)],
+        ))
+
+    @set_ev_cls(EventOFPPacketIn, MAIN_DISPATCHER)
+    def receive_epoch(self, event):
+        message = event.msg
+        if message.cookie != EPOCH_FLOW_COOKIE:
+            return
+
+        frame = packet.Packet(message.data)
+        ip_header = frame.get_protocol(ipv4.ipv4)
+        udp_header = frame.get_protocol(udp.udp)
+        if ip_header is None or ip_header.dst != EPOCH_IPV4_DESTINATION:
+            return
+        if udp_header is None or udp_header.dst_port != EPOCH_UDP_PORT:
+            return
+        payload = frame.protocols[-1]
+        if not isinstance(payload, (bytes, bytearray)):
+            return
+
+        try:
+            data = json.loads(payload.decode("utf-8"))
+            if not isinstance(data, dict):
+                return
+            run_id, sequence, epoch_utc = data["run_id"], data["seq"], data["epoch_utc"]
+            if not isinstance(run_id, str) or UUID(run_id).hex != run_id:
+                return
+            if type(sequence) is not int or sequence <= 0 or not isinstance(epoch_utc, str):
+                return
+            epoch = datetime.fromisoformat(epoch_utc.replace("Z", "+00:00"))
+        except (KeyError, ValueError, RecursionError):
+            return
+        if epoch.utcoffset() != timedelta(0) or run_id in self._retired_epoch_runs:
+            return
+
+        if run_id == self.epoch_run_id:
+            if sequence <= self.epoch_sequence:
+                return
+        elif self.epoch_run_id is not None:
+            self._retired_epoch_runs.add(self.epoch_run_id)
+
+        self.epoch = epoch
+        self.epoch_run_id = run_id
+        self.epoch_sequence = sequence
+        self.logger.info(
+            "CURRENT EPOCH (NORAD %d, run %s, seq %d): %s",
+            message.datapath.id, run_id, sequence, epoch.isoformat().replace("+00:00", "Z"),
+        )
 
 
 

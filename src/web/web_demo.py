@@ -27,6 +27,8 @@ WEB_DIRECTORY = Path(__file__).resolve().parent
 PUBLIC_PATHS = {"/", "/index.html", "/style.css", "/script.js"}
 DEFAULT_DURATION = timedelta(minutes=30)
 DEFAULT_STEP_MS = 10_000
+PLAYBACK_SPEEDS = (1, 2, 5, 10)
+NETWORK_PREPARATION_ERROR = "Preparazione della rete fallita. Consulta i log del server."
 NETWORK_UPDATE_ERROR = "Aggiornamento della rete fallito. Consulta i log del server."
 
 
@@ -95,11 +97,12 @@ class WebScenario:
         self._condition = Condition()
         self._closed = False
         self._deadline: float | None = None
+        self._speed = 1
         self._playback_error: str | None = None
         self._rendered = None
         self.can_advance = getuid() == 0
         start = datetime.fromisoformat(initial_epoch.replace("Z", "+00:00"))
-        self.configure(start, start + DEFAULT_DURATION, DEFAULT_STEP_MS)
+        self.configure(start, start + DEFAULT_DURATION, DEFAULT_STEP_MS, prepare_network=False)
         self._worker = Thread(target=self._run_playback, name="timeline", daemon=True)
         self._worker.start()
 
@@ -112,6 +115,8 @@ class WebScenario:
                 "step_ms": self._step_ms,
                 "sample_count": len(self._epochs),
                 "index": self._index,
+                "speed": self._speed,
+                "network_ready": self._scenario.network is not None,
                 "playing": self._deadline is not None,
                 "error": self._playback_error,
             }
@@ -130,7 +135,10 @@ class WebScenario:
             self._rendered = (timeline, rendered)
         return rendered
 
-    def configure(self, start_utc: str | datetime, end_utc: str | datetime, step_ms: int) -> None:
+    def configure(
+        self, start_utc: str | datetime, end_utc: str | datetime, step_ms: int,
+        *, prepare_network: bool = True,
+    ) -> None:
         if type(step_ms) is not int or step_ms <= 0:
             raise ValueError("L'incremento deve essere un numero intero positivo di millisecondi.")
         try:
@@ -140,15 +148,26 @@ class WebScenario:
 
         with self._condition:
             self._check_open()
+            previous_timeline = self._scenario.timeline
+            previous_constellation = self._scenario.prepared_constellation
             timeline = self._scenario.precalculate(start_utc, end_utc, step)
+            epochs = tuple(timeline)
             self._pause()
-            self._epochs = tuple(timeline)
+            if self.can_advance and prepare_network:
+                try:
+                    self._scenario.prepare_network(epochs[0])
+                except Exception as error:
+                    self._scenario.timeline = previous_timeline
+                    self._scenario.prepared_constellation = previous_constellation
+                    self._playback_error = NETWORK_PREPARATION_ERROR
+                    self._rendered = None
+                    raise RuntimeError(f"{NETWORK_PREPARATION_ERROR} {error}") from error
+
+            self._epochs = epochs
             self._step_ms = step_ms
             self._index = 0
             self._playback_error = None
             self._rendered = None
-            if self._scenario.network is not None:
-                self._scenario.close()
 
     def seek(self, index: int) -> None:
         with self._condition:
@@ -159,11 +178,22 @@ class WebScenario:
             self._apply(index)
             self._playback_error = None
 
-    def playback(self, playing: bool) -> None:
-        if type(playing) is not bool:
+    def playback(self, playing: bool | None = None, *, speed: int | None = None) -> None:
+        if type(playing) is not bool and (playing is not None or speed is None):
             raise ValueError("Specifica se avviare o mettere in pausa la riproduzione.")
+        if speed is not None and (type(speed) is not int or speed not in PLAYBACK_SPEEDS):
+            raise ValueError("Scegli una velocità tra 1×, 2×, 5× e 10×.")
         with self._condition:
             self._check_open()
+            if speed is not None and speed != self._speed:
+                if self._deadline is not None:
+                    now = monotonic()
+                    remaining_simulated = max(0.0, self._deadline - now) * self._speed
+                    self._deadline = now + remaining_simulated / speed
+                    self._condition.notify_all()
+                self._speed = speed
+            if playing is None:
+                return
             if not playing:
                 self._pause()
                 return
@@ -186,7 +216,7 @@ class WebScenario:
             epoch = self._epochs[index]
             try:
                 if self._scenario.network is None:
-                    self._scenario.init(epoch)
+                    self._scenario.prepare_network(epoch)
                 else:
                     self._scenario.update(epoch)
             except Exception:
@@ -204,7 +234,7 @@ class WebScenario:
             self._pause()
             return
         delay = self._epochs[self._index + 1] - self._epochs[self._index]
-        self._deadline = monotonic() + delay.total_seconds()
+        self._deadline = monotonic() + delay.total_seconds() / self._speed
         self._condition.notify_all()
 
     def _run_playback(self) -> None:
@@ -241,6 +271,11 @@ class PageHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, web_scenario: WebScenario, **kwargs):
         self._web_scenario = web_scenario
         super().__init__(*args, **kwargs)
+
+    def log_request(self, code="-", size="-"):
+        if self.command == "GET" and isinstance(code, int) and HTTPStatus.OK <= code < HTTPStatus.BAD_REQUEST:
+            return
+        super().log_request(code, size)
 
     def send_head(self):
         path = urlsplit(self.path).path
@@ -285,13 +320,14 @@ class PageHandler(SimpleHTTPRequestHandler):
             elif path == "/api/seek":
                 self._web_scenario.seek(request.get("index"))
             else:
-                self._web_scenario.playback(request.get("playing"))
+                self._web_scenario.playback(request.get("playing"), speed=request.get("speed"))
             return HTTPStatus.OK, self._web_scenario.snapshot
         except ValueError as error:
             return HTTPStatus.BAD_REQUEST, _api_error(str(error))
         except Exception as error:
             self.log_error("Aggiornamento ComNetsEmu fallito: %s", error)
-            return HTTPStatus.INTERNAL_SERVER_ERROR, _api_error(NETWORK_UPDATE_ERROR)
+            message = NETWORK_PREPARATION_ERROR if path == "/api/configure" else NETWORK_UPDATE_ERROR
+            return HTTPStatus.INTERNAL_SERVER_ERROR, _api_error(message)
 
     def _send_json_headers(self, status: HTTPStatus, body: bytes) -> None:
         self.send_response(status)
@@ -301,28 +337,50 @@ class PageHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
 
-def main() -> None:
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8000, help="Porta HTTP (predefinita 8000).")
-    parser.add_argument("--ryu-port", type=int, help="Porta OpenFlow di Ryu nella VM.")
-    args = parser.parse_args()
-
-    if not __package__:
-        sys.path.insert(0, str(WEB_DIRECTORY.parents[1]))
+def _serve(port: int, ryu_port: int | None) -> None:
     from main import INITIAL_EPOCH, LINK_RULES, TEST_CATALOG
     from src.classes.scenario import Scenario
 
-    scenario = Scenario(TEST_CATALOG, LINK_RULES, ryu_port=args.ryu_port)
+    scenario = Scenario(TEST_CATALOG, LINK_RULES, ryu_port=ryu_port)
     web_scenario = WebScenario(scenario, INITIAL_EPOCH)
     handler = partial(PageHandler, directory=str(WEB_DIRECTORY), web_scenario=web_scenario)
     try:
-        with ThreadingHTTPServer(("0.0.0.0", args.port), handler) as server:
+        with ThreadingHTTPServer(("0.0.0.0", port), handler) as server:
             print(f"Pagina di prova in ascolto sulla porta {server.server_port}.", flush=True)
+            if ryu_port is None:
+                print("Anteprima della timeline. Avvia la demo con sudo per usare Ryu.", flush=True)
+            else:
+                print(
+                    f"Porta OpenFlow di Ryu: {ryu_port}. Precalcola per preparare la rete e inviare l'epoch.",
+                    flush=True,
+                )
             server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         web_scenario.close()
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000, help="Porta HTTP (predefinita 8000).")
+    parser.add_argument("--ryu-port", type=int, help="Porta OpenFlow di un Ryu già avviato nella VM.")
+    args = parser.parse_args()
+
+    if not __package__:
+        sys.path.insert(0, str(WEB_DIRECTORY.parents[1]))
+
+    if getuid() != 0:
+        _serve(args.port, None)
+    elif args.ryu_port is not None:
+        _serve(args.port, args.ryu_port)
+    else:
+        from main import run_with_local_ryu
+
+        try:
+            run_with_local_ryu(lambda ryu_port, **_: _serve(args.port, ryu_port))
+        except RuntimeError as error:
+            raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":
