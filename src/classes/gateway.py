@@ -32,10 +32,10 @@ class GatewayRadioConfig:
 class Gateway:
     # Identita', posizione e capacita' di un gateway; nessun collegamento attivo
 
-    id: str
-    name: str
-    position: GeoPosition
-    radio: GatewayRadioConfig
+    GW_ID: str
+    GW_NAME: str
+    GW_POSITION: GeoPosition
+    GW_RADIO: GatewayRadioConfig
 
     @classmethod
     def from_dict(cls, record: dict) -> Gateway:
@@ -46,10 +46,10 @@ class Gateway:
         return asdict(self)
 
     def at(self, time=None):
-        return self.position.at(time)
+        return self.GW_POSITION.at(time)
 
     def subpoint(self, time=None):
-        return self.position.subpoint(time)
+        return self.GW_POSITION.subpoint(time)
 
 
 class GatewaySwitch(OVSSwitch):

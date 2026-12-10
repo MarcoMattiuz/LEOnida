@@ -16,16 +16,14 @@ from mininet.cli import CLI # type: ignore
 from src.classes.scenario import Scenario
 from src.classes.ISL_manager import ISLRules
 
-from src.classes.gateway import GatewaySwitch
+from src.classes.gateway import GatewaySwitch, Gateway
 from src.classes.satellite import Satellite, SatelliteSwitch
 from src.classes.epoch_sync import EpochSender
 
 from socket import create_connection
 from subprocess import DEVNULL, Popen, TimeoutExpired
 from time import monotonic, sleep
-from datetime import datetime, timedelta, timezone
-from threading import Event
-from uuid import uuid4
+from datetime import datetime, timedelta
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -60,7 +58,7 @@ def read_json():
     ]
 
 
-def link_switches(net, satellites) -> List[OVSSwitch]: 
+def link_switches(net, satellites) -> List[SatelliteSwitch]: 
     #? dai satellites crea gli OVSSwitch
 
     switches = []
@@ -76,11 +74,27 @@ def link_switches(net, satellites) -> List[OVSSwitch]:
     return switches
 
 
-def create_gws() -> List[OVSSwitch]: # type: ignore
+def create_gws_objs() -> List[Gateway]: # type: ignore
     pass
 
+def create_gws_switches(net) -> List[GatewaySwitch]:
+    #? Aggiunge un GatewaySwitch alla rete per ogni gateway e restituisce la lista
 
-def get_gws(gws) -> Tuple[GatewaySwitch, GatewaySwitch]:
+    gws_obj = create_gws_objs()
+
+    gws = []
+    for gw in gws_obj:
+        gws.append(net.addSwitch(
+            f"gw{gw.GW_ID}",
+            cls=GatewaySwitch,
+            gateway=gw,
+            dpid=f"{gw.GW_ID:016x}",
+            protocols="OpenFlow13",
+        ))
+    return gws
+
+
+def get_gws(gws) -> Tuple[GatewaySwitch, GatewaySwitch]: # type: ignore
     pass
 
 
@@ -181,9 +195,9 @@ def _init():
         satellites_switches = link_switches(net, satellites)
 
         # Create GW
-        gws = create_gws()  
+        gws_switches = create_gws_switches(net)  
         # Link GW - H
-        link_gw_h(net=net, h1=h1, h2=h2, gws=gws)    
+        link_gw_h(net=net, h1=h1, h2=h2, gws=gws_switches)    
         
         net.start()
         CLI(net)
